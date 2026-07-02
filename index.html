@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WAVE — Audio Player</title>
+<style>
+  :root{
+    --bg:#08090b;
+    --panel:#111318;
+    --line:#22252c;
+    --ink:#f2f3f5;
+    --muted:#7d818c;
+    --accent:#c8ff4d;
+    --accent2:#4d8bff;
+    --display:'Georgia', serif;
+    --body:-apple-system,'Segoe UI',sans-serif;
+    --mono:'Courier New', monospace;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:var(--body);
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:24px;
+  }
+
+  .player{
+    width:100%;
+    max-width:480px;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:18px;
+    padding:28px;
+  }
+
+  .eyebrow{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:.18em;
+    text-transform:uppercase;
+    color:var(--accent);
+    margin-bottom:4px;
+  }
+  .brand{
+    font-family:var(--display);
+    font-size:22px;
+    margin-bottom:22px;
+  }
+
+  /* Visualizer */
+  .viz-wrap{
+    position:relative;
+    border-radius:14px;
+    overflow:hidden;
+    background:#000;
+    margin-bottom:22px;
+    border:1px solid var(--line);
+  }
+  canvas{display:block; width:100%; height:160px;}
+
+  /* Track meta */
+  .meta{
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-end;
+    margin-bottom:16px;
+  }
+  .meta .title{font-family:var(--display); font-size:20px;}
+  .meta .artist{color:var(--muted); font-size:13px; margin-top:4px;}
+  .meta .idx{font-family:var(--mono); font-size:11px; color:var(--muted);}
+
+  /* Seek bar */
+  .seek-row{margin-bottom:18px;}
+  .seek-bar{
+    width:100%;
+    -webkit-appearance:none;
+    appearance:none;
+    height:4px;
+    border-radius:100px;
+    background:var(--line);
+    cursor:pointer;
+    outline:none;
+  }
+  .seek-bar::-webkit-slider-thumb{
+    -webkit-appearance:none;
+    width:13px; height:13px; border-radius:50%;
+    background:var(--accent);
+    cursor:pointer;
+    box-shadow:0 0 0 4px rgba(200,255,77,.15);
+  }
+  .times{
+    display:flex; justify-content:space-between;
+    font-family:var(--mono); font-size:11px; color:var(--muted);
+    margin-top:6px;
+  }
+
+  /* Controls */
+  .controls{
+    display:flex; align-items:center; justify-content:center; gap:22px;
+    margin-bottom:20px;
+  }
+  .ctrl-btn{
+    background:none; border:none; color:var(--ink);
+    cursor:pointer; display:flex; align-items:center; justify-content:center;
+    transition:transform .15s ease, color .15s ease;
+  }
+  .ctrl-btn:hover{color:var(--accent); transform:scale(1.08);}
+  .ctrl-btn svg{width:20px; height:20px; fill:currentColor;}
+  .play-btn{
+    width:56px; height:56px; border-radius:50%;
+    background:var(--accent); color:#0a0a0a;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .play-btn:hover{color:#0a0a0a; background:#d8ff70;}
+  .play-btn svg{width:22px; height:22px;}
+
+  /* Volume */
+  .volume-row{
+    display:flex; align-items:center; gap:10px; margin-bottom:22px;
+  }
+  .volume-row svg{width:16px; height:16px; fill:var(--muted); flex-shrink:0;}
+  .vol-bar{
+    flex:1; -webkit-appearance:none; appearance:none; height:4px;
+    border-radius:100px; background:var(--line); cursor:pointer; outline:none;
+  }
+  .vol-bar::-webkit-slider-thumb{
+    -webkit-appearance:none; width:11px; height:11px; border-radius:50%;
+    background:var(--accent2); cursor:pointer;
+  }
+
+  /* Playlist */
+  .playlist-head{
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:10px;
+  }
+  .playlist-head span{font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted);}
+  .playlist{
+    display:flex; flex-direction:column; gap:4px;
+    max-height:200px; overflow-y:auto;
+  }
+  .track{
+    display:flex; align-items:center; gap:12px;
+    padding:10px 12px; border-radius:8px; cursor:pointer;
+    transition:background .15s ease;
+  }
+  .track:hover{background:#191b21;}
+  .track.active{background:#1a2010; border:1px solid var(--accent);}
+  .track .num{font-family:var(--mono); font-size:11px; color:var(--muted); width:16px;}
+  .track.active .num{color:var(--accent);}
+  .track .info{flex:1; min-width:0;}
+  .track .t-title{font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .track .t-artist{font-size:11px; color:var(--muted);}
+  .track .t-dur{font-family:var(--mono); font-size:11px; color:var(--muted);}
+
+  .foot{
+    text-align:center; margin-top:20px;
+    font-family:var(--mono); font-size:10px; color:var(--muted);
+    letter-spacing:.05em; text-transform:uppercase;
+  }
+</style>
+</head>
+<body>
+
+<div class="player">
+  <div class="eyebrow">Now Playing</div>
+  <div class="brand">WAVE Player</div>
+
+  <div class="viz-wrap">
+    <canvas id="viz" width="800" height="320"></canvas>
+  </div>
+
+  <div class="meta">
+    <div>
+      <div class="title" id="trackTitle">—</div>
+      <div class="artist" id="trackArtist">—</div>
+    </div>
+    <div class="idx" id="trackIdx">—</div>
+  </div>
+
+  <div class="seek-row">
+    <input type="range" class="seek-bar" id="seekBar" value="0" min="0" max="100" step="0.1">
+    <div class="times">
+      <span id="curTime">0:00</span>
+      <span id="durTime">0:00</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="ctrl-btn" id="prevBtn" title="Previous">
+      <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+    </button>
+    <button class="ctrl-btn play-btn" id="playBtn" title="Play/Pause">
+      <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+    <button class="ctrl-btn" id="nextBtn" title="Next">
+      <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg>
+    </button>
+  </div>
+
+  <div class="volume-row">
+    <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1-3.29-2.5-4.03v8.05c1.5-.73 2.5-2.25 2.5-4.02z"/></svg>
+    <input type="range" class="vol-bar" id="volBar" min="0" max="1" step="0.01" value="0.8">
+  </div>
+
+  <div class="playlist-head">
+    <span>Playlist</span>
+    <span id="playlistCount">0 tracks</span>
+  </div>
+  <div class="playlist" id="playlist"></div>
+
+  <div class="foot">InternGrow · Task 4 · Web Audio Streaming Player</div>
+</div>
+
+<audio id="audio" crossorigin="anonymous"></audio>
+
+<script>
+/* =========================================================
+   PLAYLIST — replace src URLs with your own hosted tracks
+   ========================================================= */
+const playlist = [
+  { title: "Night Drive", artist: "SoundHelix (Demo Track)", src: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" },
+];
+
+const audio = document.getElementById('audio');
+const playBtn = document.getElementById('playBtn');
+const playIcon = document.getElementById('playIcon');
+const prevBtn = document.getElementById('prevBtn');
+const nextBtn = document.getElementById('nextBtn');
+const seekBar = document.getElementById('seekBar');
+const curTimeEl = document.getElementById('curTime');
+const durTimeEl = document.getElementById('durTime');
+const volBar = document.getElementById('volBar');
+const trackTitle = document.getElementById('trackTitle');
+const trackArtist = document.getElementById('trackArtist');
+const trackIdx = document.getElementById('trackIdx');
+const playlistEl = document.getElementById('playlist');
+const playlistCount = document.getElementById('playlistCount');
+
+let currentIndex = 0;
+let isPlaying = false;
+
+// ---- Build playlist UI ----
+function renderPlaylist(){
+  playlistEl.innerHTML = '';
+  playlist.forEach((t, i)=>{
+    const div = document.createElement('div');
+    div.className = 'track' + (i === currentIndex ? ' active' : '');
+    div.innerHTML = `
+      <span class="num">${(i+1).toString().padStart(2,'0')}</span>
+      <div class="info">
+        <div class="t-title">${t.title}</div>
+        <div class="t-artist">${t.artist}</div>
+      </div>
+      <span class="t-dur">${t.duration || '--:--'}</span>
+    `;
+    div.addEventListener('click', ()=> loadTrack(i, true));
+    playlistEl.appendChild(div);
+  });
+  playlistCount.textContent = `${playlist.length} tracks`;
+}
+
+function loadTrack(i, autoplay){
+  currentIndex = (i + playlist.length) % playlist.length;
+  const t = playlist[currentIndex];
+  audio.src = t.src;
+  trackTitle.textContent = t.title;
+  trackArtist.textContent = t.artist;
+  trackIdx.textContent = `${currentIndex+1} / ${playlist.length}`;
+  renderPlaylist();
+  if(autoplay){ audio.play().catch(()=>{}); }
+}
+
+// ---- Play / Pause ----
+function setPlayIcon(playing){
+  playIcon.innerHTML = playing
+    ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>'
+    : '<path d="M8 5v14l11-7z"/>';
+}
+
+playBtn.addEventListener('click', ()=>{
+  if(audio.paused){ audio.play().catch(()=>{}); } else { audio.pause(); }
+});
+audio.addEventListener('play', ()=>{ isPlaying = true; setPlayIcon(true); startViz(); });
+audio.addEventListener('pause', ()=>{ isPlaying = false; setPlayIcon(false); });
+audio.addEventListener('ended', ()=> loadTrack(currentIndex+1, true));
+
+prevBtn.addEventListener('click', ()=> loadTrack(currentIndex-1, isPlaying));
+nextBtn.addEventListener('click', ()=> loadTrack(currentIndex+1, isPlaying));
+
+// ---- Seek bar ----
+function formatTime(s){
+  if(!isFinite(s)) return '0:00';
+  const m = Math.floor(s/60);
+  const sec = Math.floor(s%60).toString().padStart(2,'0');
+  return `${m}:${sec}`;
+}
+audio.addEventListener('loadedmetadata', ()=>{ durTimeEl.textContent = formatTime(audio.duration); });
+audio.addEventListener('timeupdate', ()=>{
+  if(!seekBar.dragging){
+    seekBar.value = (audio.currentTime / (audio.duration || 1)) * 100;
+  }
+  curTimeEl.textContent = formatTime(audio.currentTime);
+});
+seekBar.addEventListener('input', ()=>{
+  seekBar.dragging = true;
+  const time = (seekBar.value/100) * (audio.duration || 0);
+  curTimeEl.textContent = formatTime(time);
+});
+seekBar.addEventListener('change', ()=>{
+  audio.currentTime = (seekBar.value/100) * (audio.duration || 0);
+  seekBar.dragging = false;
+});
+
+// ---- Volume ----
+volBar.addEventListener('input', ()=>{ audio.volume = volBar.value; });
+audio.volume = volBar.value;
+
+// ---- Canvas Audio Visualizer (Web Audio API) ----
+const canvas = document.getElementById('viz');
+const ctx = canvas.getContext('2d');
+let audioCtx, analyser, source, dataArray, vizStarted = false;
+
+function initAudioContext(){
+  if(vizStarted) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 128;
+  source = audioCtx.createMediaElementSource(audio);
+  source.connect(analyser);
+  analyser.connect(audioCtx.destination);
+  dataArray = new Uint8Array(analyser.frequencyBinCount);
+  vizStarted = true;
+}
+
+function startViz(){
+  try{
+    if(!vizStarted) initAudioContext();
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+  } catch(e){ /* CORS or context issue — bars still render idle state */ }
+  drawViz();
+}
+
+function drawViz(){
+  requestAnimationFrame(drawViz);
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(analyser){
+    analyser.getByteFrequencyData(dataArray);
+  }
+
+  const barCount = dataArray ? dataArray.length : 40;
+  const barWidth = canvas.width / barCount;
+  const grad = ctx.createLinearGradient(0,0,0,canvas.height);
+  grad.addColorStop(0, '#c8ff4d');
+  grad.addColorStop(1, '#4d8bff');
+  ctx.fillStyle = grad;
+
+  for(let i=0; i<barCount; i++){
+    const v = dataArray ? dataArray[i] : (isPlaying ? Math.random()*80+20 : 4);
+    const barHeight = (v/255) * canvas.height;
+    const x = i * barWidth;
+    const y = canvas.height - barHeight;
+    ctx.fillRect(x+1, y, barWidth-2, barHeight);
+  }
+}
+drawViz(); // idle animation before first play
+
+// ---- Init ----
+renderPlaylist();
+loadTrack(0, false);
+</script>
+</body>
+</html>
